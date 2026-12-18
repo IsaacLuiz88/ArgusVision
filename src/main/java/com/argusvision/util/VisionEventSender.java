@@ -47,9 +47,9 @@ public class VisionEventSender {
         		    type,
         		    action,
         		    System.currentTimeMillis(),
-        		    VisionContext.student,
-        		    VisionContext.exam,
-        		    VisionContext.session
+        		    JsonText.escape(VisionContext.student),
+        		    JsonText.escape(VisionContext.exam),
+        		    JsonText.escape(VisionContext.session)
         		);
 
             sendToServer(json);
@@ -90,9 +90,9 @@ public class VisionEventSender {
     	return String.format(
     	        "{\"type\":\"vision_frame\",\"action\":\"frame_capture\",\"student\":\"%s\",\"exam\":\"%s\",\"session\":\"%s\"," +
     	        "\"timestamp\":%d,\"image\":\"%s\"}",
-    	        VisionContext.student,
-    	        VisionContext.exam,
-    	        VisionContext.session,
+    	        JsonText.escape(VisionContext.student),
+    	        JsonText.escape(VisionContext.exam),
+    	        JsonText.escape(VisionContext.session),
     	        System.currentTimeMillis(),
     	        base64Image.replace("\"", "\\\"")
     	    );
