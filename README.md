@@ -1,6 +1,6 @@
 # ArgusVision — o Olho na Webcam
 
-![Java](https://img.shields.io/badge/Java-17%2B-orange?logo=openjdk&logoColor=white)
+![Java](https://img.shields.io/badge/Java-21%2B-orange?logo=openjdk&logoColor=white)
 ![OpenCV](https://img.shields.io/badge/OpenCV-4.12-5C3EE8?logo=opencv&logoColor=white)
 ![Maven](https://img.shields.io/badge/build-Maven-C71A36?logo=apachemaven&logoColor=white)
 ![TCC](https://img.shields.io/badge/projeto-TCC-blueviolet)
@@ -99,7 +99,7 @@ security.clientKey=troque-por-uma-chave-longa
 ## Como rodar
 
 ### Requisitos
-- Java 17+
+- Java 21+
 - Biblioteca nativa do OpenCV 4.12 para a plataforma (a do Windows x64 vem na instalação do OpenCV, pasta `build/java/x64`)
 - O jar Java do OpenCV (`opencv-4120.jar`), referenciado no `pom.xml` como dependência local (`system`); ajuste o caminho para a sua máquina
 - Webcam disponível
