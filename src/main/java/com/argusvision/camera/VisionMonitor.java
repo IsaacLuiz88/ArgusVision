@@ -33,6 +33,9 @@ public class VisionMonitor {
 	/** Sem rosto só é avisado depois disso: uma falha isolada do detector não conta. */
 	private static final long NO_FACE_DELAY_MS = 2000;
 
+	/** Erros seguidos (cerca de 1 por segundo) até desistir da câmera. */
+	private static final int MAX_FAILURES = 10;
+
 	private final FaceDetectorYN faceDetector;
 	private final HeadPose headPose = new HeadPose();
 	private long lastFaceSeen = System.currentTimeMillis();
@@ -135,32 +138,50 @@ public class VisionMonitor {
 			Mat frame = new Mat();
 			Mat resized = new Mat();
 
+			int failures = 0;
 			try {
-                while (running) {
-                    if (!camera.read(frame) || frame.empty()) {
-                        break; 
-                    }
+				while (running) {
+					// um erro isolado (ex.: falta de memória por um instante) não derruba a câmera
+					try {
+						if (!camera.read(frame) || frame.empty()) {
+							throw new IllegalStateException("a câmera não entregou imagem");
+						}
+						Imgproc.resize(frame, resized, FRAME_SIZE);
+						detectFace(resized);
 
-                    Imgproc.resize(frame, resized, FRAME_SIZE);
-                    detectFace(resized);
+						synchronized (this) {
+							if (lastFrame != null) lastFrame.release();
+							lastFrame = resized.clone();
+						}
+						output.updateFrame(resized);
+						failures = 0;
+						sleep(33);
+					} catch (Exception e) {
+						failures++;
+						System.err.println("Erro no loop de visão (" + failures + "/" + MAX_FAILURES + "): " + e.getMessage());
+						if (failures >= MAX_FAILURES) {
+							break;
+						}
+						sleep(1000);
+					}
+				}
+			} finally {
+				if (camera != null && camera.isOpened()) {
+					camera.release();
+				}
+				frame.release();
+				resized.release();
+				output.setStatus("Encerrado");
 
-                    synchronized (this) {
-                        if (lastFrame != null) lastFrame.release();
-                        lastFrame = resized.clone();
-                    }
-                    output.updateFrame(resized);
-                    sleep(33);
-                }
-            } catch (Exception e) {
-                System.err.println("Erro no loop de visão: " + e.getMessage());
-            } finally {
-                if (camera != null && camera.isOpened()) {
-                    camera.release();
-                }
-                frame.release();
-                resized.release();
-                output.setStatus("Encerrado");
-            }
+				// parou sem ninguém pedir: avisa o professor e fecha, em vez de reenviar a última imagem
+				if (running) {
+					eventSender.sendEventAsync("vision", "SEM_WEBCAM");
+					FileLogger.logJson("vision", "SEM_WEBCAM", 1);
+					stop();
+					sleep(1500);
+					System.exit(2);
+				}
+			}
 		}, "VisionLoop").start();
 	}
 

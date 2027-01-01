@@ -14,6 +14,7 @@ public class FrameEncoder {
         Imgcodecs.imencode(".jpg", frame, buffer);
         
         byte[] bytes = buffer.toArray();
+        buffer.release();
         return Base64.getEncoder().encodeToString(bytes);
 	}
 }
