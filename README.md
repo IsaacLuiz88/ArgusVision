@@ -16,7 +16,7 @@ Ele é sempre a **última peça a entrar em cena** — só faz sentido existir d
 ## O que ele faz
 
 - Descobre sozinho quem é o aluno (sem perguntar nada na tela — ver seção [Identificação do aluno](#identificação-do-aluno)).
-- Liga a webcam e roda um classificador **LBP Cascade** pra achar o rosto.
+- Liga a webcam e usa o modelo **YuNet** (OpenCV Zoo, licença MIT) para achar o rosto e estimar se a cabeça está virada para os lados, para cima ou para baixo, pelos olhos, nariz e boca. Os primeiros quadros de frente servem de calibração.
 - Classifica a posição do rosto: `ROSTO_CENTRO`, `ROSTO_ESQUERDA`, `ROSTO_DIREITA`, `ROSTO_CIMA`, `ROSTO_BAIXO` ou `SEM_ROSTO`.
 - Só manda um evento de posição quando o estado **se estabiliza** por um tempo mínimo — pra não spammar o servidor a cada leve tremida de câmera.
 - Manda um frame (JPEG comprimido, Base64) por segundo, sempre o **mais recente** — sem fila, sem acúmulo (`latest-frame-wins`).

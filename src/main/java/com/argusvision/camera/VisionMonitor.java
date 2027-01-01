@@ -2,7 +2,7 @@ package com.argusvision.camera;
 
 import org.opencv.core.*;
 import org.opencv.imgproc.Imgproc;
-import org.opencv.objdetect.CascadeClassifier;
+import org.opencv.objdetect.FaceDetectorYN;
 import org.opencv.videoio.VideoCapture;
 
 import com.argusvision.util.ConfigLoader;
@@ -30,7 +30,13 @@ public class VisionMonitor {
 	/** Intervalo mínimo entre eventos de rosto */
 	private static final long FACE_SEND_INTERVAL_MS = 1000;
 
-	private final CascadeClassifier faceDetector;
+	/** Sem rosto só é avisado depois disso: uma falha isolada do detector não conta. */
+	private static final long NO_FACE_DELAY_MS = 2000;
+
+	private final FaceDetectorYN faceDetector;
+	private final HeadPose headPose = new HeadPose();
+	private long lastFaceSeen = System.currentTimeMillis();
+	private long lastMeasureLog = 0;
 	private final VisionOutput output;
 	private final VisionEventSender eventSender;
 
@@ -68,33 +74,31 @@ public class VisionMonitor {
 		// VisionContext.init(student, exam, session);
 
 		this.eventSender = new VisionEventSender();
-		this.faceDetector = loadCascade("facedetector/lbpcascade_frontalface_improved.xml");
+		this.faceDetector = loadDetector("facedetector/face_detection_yunet_2023mar.onnx");
 		// this.motionDetector = Video.createBackgroundSubtractorMOG2();
 
 		this.frameScheduler = Executors.newSingleThreadScheduledExecutor();
 		// gui.setIdentity(student, exam);
-		output.addLog("LBP Cascade carregado com sucesso");
+		output.addLog("Detector de rosto YuNet carregado");
 		output.addLog("Vision iniciado para " + student + " | " + exam);
 		FileLogger.logTxt("[VISION] Inicializado: " + student + " | " + exam + " | " + session);
 		FileLogger.logJson("vision", "INIT", 0);
 	}
 
 	/**
-	 * Carrega o classificador Haar/LBP a partir dos recursos do projeto.
+	 * Carrega o modelo YuNet dos recursos do projeto.
 	 */
-	private CascadeClassifier loadCascade(String path) {
+	private FaceDetectorYN loadDetector(String path) {
 		try (InputStream is = getClass().getClassLoader().getResourceAsStream(path)) {
 			if (is == null)
-				throw new RuntimeException("Cascade não encontrado: " + path);
+				throw new RuntimeException("Modelo não encontrado: " + path);
 
-			Path temp = Files.createTempFile("lbp-", ".xml");
+			Path temp = Files.createTempFile("yunet-", ".onnx");
+			temp.toFile().deleteOnExit();
 			Files.copy(is, temp, StandardCopyOption.REPLACE_EXISTING);
 
-			CascadeClassifier cc = new CascadeClassifier(temp.toString());
-			if (cc.empty())
-				throw new RuntimeException("Cascade inválido");
-
-			return cc;
+			// confiança mínima 0,7
+			return FaceDetectorYN.create(temp.toString(), "", FRAME_SIZE, 0.7f, 0.3f, 50);
 		} catch (Exception e) {
 			throw new RuntimeException(e);
 		}
@@ -130,7 +134,6 @@ public class VisionMonitor {
 
 			Mat frame = new Mat();
 			Mat resized = new Mat();
-			Mat gray = new Mat();
 
 			try {
                 while (running) {
@@ -139,9 +142,7 @@ public class VisionMonitor {
                     }
 
                     Imgproc.resize(frame, resized, FRAME_SIZE);
-                    Imgproc.cvtColor(resized, gray, Imgproc.COLOR_BGR2GRAY);
-
-                    detectFace(resized, gray);
+                    detectFace(resized);
 
                     synchronized (this) {
                         if (lastFrame != null) lastFrame.release();
@@ -158,7 +159,6 @@ public class VisionMonitor {
                 }
                 frame.release();
                 resized.release();
-                gray.release();
                 output.setStatus("Encerrado");
             }
 		}, "VisionLoop").start();
@@ -200,39 +200,43 @@ public class VisionMonitor {
 	 * Detecção e classificação de posição do rosto. Eventos são enviados apenas
 	 * quando: - o status muda - ou o intervalo mínimo expira
 	 */
-	private void detectFace(Mat frame, Mat gray) {
-		MatOfRect faces = new MatOfRect();
+	private void detectFace(Mat frame) {
+		Mat faces = new Mat();
 		try {
-			faceDetector.detectMultiScale(gray, faces, 1.1, 3, 0, new Size(80, 80), new Size());
+			faceDetector.detect(frame, faces);
 
-			Rect[] detected = faces.toArray();
 			String status;
 			Color color;
+			long time = System.currentTimeMillis();
 
-			if (detected.length == 0) {
+			if (faces.rows() == 0) {
+				if (time - lastFaceSeen < NO_FACE_DELAY_MS) {
+					return;
+				}
 				status = "SEM_ROSTO";
 				color = Color.RED;
 			} else {
-				Rect face = detected[0];
-				int cx = face.x + face.width / 2;
-				int cy = face.y + face.height / 2;
+				lastFaceSeen = time;
 
-				double w = frame.width();
-				double h = frame.height();
-
-				if (cx < w * 0.30)
-					status = "ROSTO_ESQUERDA";
-				else if (cx > w * 0.70)
-					status = "ROSTO_DIREITA";
-				else if (cy < h * 0.30)
-					status = "ROSTO_CIMA";
-				else if (cy > h * 0.70)
-					status = "ROSTO_BAIXO";
-				else
-					status = "ROSTO_CENTRO";
+				// com mais de uma pessoa na imagem, vale o maior rosto (o mais próximo)
+				float[] face = largestFace(faces);
+				double[] points = new double[10];
+				for (int i = 0; i < 10; i++) {
+					points[i] = face[4 + i];
+				}
+				status = headPose.classify(points);
 
 				color = new Color(0, 150, 0);
-				Imgproc.rectangle(frame, face, new Scalar(color.getBlue(), color.getGreen(), color.getRed()), 2);
+				Imgproc.rectangle(frame, new Rect((int) face[0], (int) face[1], (int) face[2], (int) face[3]),
+						new Scalar(color.getBlue(), color.getGreen(), color.getRed()), 2);
+
+				if (time - lastMeasureLog >= 1000) {
+					lastMeasureLog = time;
+					System.out.println("[Rosto] " + headPose.measures() + " -> " + status);
+				}
+				if (status == null) {
+					return; // ainda calibrando
+				}
 			}
 
 			long now = System.currentTimeMillis();
@@ -268,6 +272,18 @@ public class VisionMonitor {
 		} finally {
 			faces.release();
 		}
+	}
+
+	private static float[] largestFace(Mat faces) {
+		float[] best = null;
+		float[] row = new float[faces.cols()];
+		for (int i = 0; i < faces.rows(); i++) {
+			faces.get(i, 0, row);
+			if (best == null || row[2] * row[3] > best[2] * best[3]) {
+				best = row.clone();
+			}
+		}
+		return best;
 	}
 
 	public void stop() {
