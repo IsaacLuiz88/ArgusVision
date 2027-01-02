@@ -117,7 +117,10 @@ public class VisionEventSender {
             HttpResponse<String> response =
                     httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
-            System.out.println("[ArgusVision] HTTP " + response.statusCode());
+            // só o que deu errado: um envio por segundo encheria o registro
+            if (response.statusCode() >= 300) {
+                System.err.println("[ArgusVision] HTTP " + response.statusCode());
+            }
 
         } catch (Exception e) {
             System.err.println("[ArgusVision] Erro ao enviar evento: " + e.getMessage());

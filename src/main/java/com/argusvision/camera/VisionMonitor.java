@@ -1,6 +1,7 @@
 package com.argusvision.camera;
 
 import org.opencv.core.*;
+import org.opencv.imgproc.CLAHE;
 import org.opencv.imgproc.Imgproc;
 import org.opencv.objdetect.FaceDetectorYN;
 import org.opencv.videoio.VideoCapture;
@@ -15,6 +16,8 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -225,6 +228,12 @@ public class VisionMonitor {
 		Mat faces = new Mat();
 		try {
 			faceDetector.detect(frame, faces);
+			if (faces.rows() == 0) {
+				// contraluz ou pouca luz: tenta de novo com o contraste realçado
+				Mat enhanced = enhanceContrast(frame);
+				faceDetector.detect(enhanced, faces);
+				enhanced.release();
+			}
 
 			String status;
 			Color color;
@@ -293,6 +302,29 @@ public class VisionMonitor {
 		} finally {
 			faces.release();
 		}
+	}
+
+	/**
+	 * Realça o contraste por regiões (CLAHE) só no brilho, sem mexer nas cores.
+	 * Usado apenas na detecção: a imagem enviada ao professor é a original.
+	 */
+	static Mat enhanceContrast(Mat image) {
+		Mat lab = new Mat();
+		Imgproc.cvtColor(image, lab, Imgproc.COLOR_BGR2Lab);
+		List<Mat> channels = new ArrayList<>();
+		Core.split(lab, channels);
+
+		CLAHE clahe = Imgproc.createCLAHE(3.0, new Size(8, 8));
+		clahe.apply(channels.get(0), channels.get(0));
+
+		Core.merge(channels, lab);
+		Mat result = new Mat();
+		Imgproc.cvtColor(lab, result, Imgproc.COLOR_Lab2BGR);
+
+		channels.forEach(Mat::release);
+		clahe.collectGarbage();
+		lab.release();
+		return result;
 	}
 
 	private static float[] largestFace(Mat faces) {
